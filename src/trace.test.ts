@@ -1,19 +1,23 @@
-import { createLogger, getMemorySink, getMemorySpanSink } from "@sebesjoberg/logkit";
-import type { MemorySink, MemorySpanSink } from "@sebesjoberg/logkit";
-import { beforeEach, expect, test, vi } from "vitest";
-import { createAppFetch } from "./log.js";
+import { getMemorySink, getMemorySpanSink } from "@sebesjoberg/logkit";
+import type { MemorySink, MemorySpanSink, Telemetry } from "@sebesjoberg/logkit";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createAppTelemetry } from "./log.js";
 
 const backend = vi.fn<typeof fetch>();
 let logged: MemorySink;
 let spans: MemorySpanSink;
+let telemetry: Telemetry;
 let appFetch: typeof fetch;
 
 beforeEach(() => {
     backend.mockReset().mockImplementation(() => Promise.resolve(new Response("{}", { status: 200 })));
     logged = getMemorySink();
     spans = getMemorySpanSink();
-    appFetch = createAppFetch(createLogger({ category: "demo", sinks: [logged] }), { spans, fetch: backend });
+    telemetry = createAppTelemetry({ sinks: [logged], spans, backend });
+    appFetch = telemetry.fetch;
 });
+
+afterEach(() => telemetry.dispose());
 
 function sentTraceparent(): string | null {
     return new Headers(backend.mock.calls[0]?.[1]?.headers).get("traceparent");
@@ -58,4 +62,14 @@ test("a request to a path without a route template is named by its method", asyn
     await appFetch("/api/received");
 
     expect(spans.spans.map((span) => span.name)).toEqual(["GET"]);
+});
+
+test("a span of the page's own work is the parent of the requests made under it", async () => {
+    await telemetry.withSpan("load work", (span) =>
+        appFetch("/api/work", { headers: { traceparent: span.traceparent } }),
+    );
+
+    const [request, work] = spans.spans;
+    expect(work).toMatchObject({ name: "load work", kind: "internal" });
+    expect(request).toMatchObject({ name: "GET /api/work", traceId: work?.traceId, parentSpanId: work?.spanId });
 });
