@@ -11,7 +11,7 @@ beforeEach(() => {
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.resolve(new Response(null)));
     beaconSpy = vi.spyOn(navigator, "sendBeacon").mockReturnValue(true);
     const sink = getHttpSink({
-        url: "/api/logs",
+        url: "/api/logkit",
         maxBatchSize: 2,
         // Long, so only the batch size and the page events send anything during a test.
         flushIntervalMs: 60_000,
@@ -36,7 +36,7 @@ test("a full batch is posted as JSON in the wire format", async () => {
 
     await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce());
     const [url, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(url).toBe("/api/logs");
+    expect(url).toBe("/api/logkit");
     expect(init).toMatchObject({ method: "POST", headers: { "Content-Type": "application/json" } });
     expect(parseBatch(init?.body)).toEqual({
         context: { release: "test-build" },
@@ -67,7 +67,7 @@ test("a record still queued is sent with a beacon when the page is left", () => 
 
     window.dispatchEvent(new PageTransitionEvent("pagehide"));
 
-    expect(beaconSpy).toHaveBeenCalledExactlyOnceWith("/api/logs", expect.any(String));
+    expect(beaconSpy).toHaveBeenCalledExactlyOnceWith("/api/logkit", expect.any(String));
     expect(parseBatch(beaconSpy.mock.calls[0]?.[1]).records.map((record) => record.message)).toEqual([
         "Left on the way out",
     ]);
@@ -91,5 +91,5 @@ test("a beacon the browser refuses is replaced by a keepalive fetch", () => {
 
     window.dispatchEvent(new PageTransitionEvent("pagehide"));
 
-    expect(fetchSpy).toHaveBeenCalledExactlyOnceWith("/api/logs", expect.objectContaining({ keepalive: true }));
+    expect(fetchSpy).toHaveBeenCalledExactlyOnceWith("/api/logkit", expect.objectContaining({ keepalive: true }));
 });

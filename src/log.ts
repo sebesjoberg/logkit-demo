@@ -2,6 +2,9 @@ import { createLogger, createTracedFetch, getConsoleSink, getHttpSink, getHttpSp
 import type { Logger, LoggerOptions, RootLogger, SpanSink } from "@sebesjoberg/logkit";
 import { getPanelSink } from "./panel-sink.js";
 
+// The relay takes batches of records and of spans at the same address.
+const relayUrl = "/api/logkit";
+
 export interface AppLoggerOptions {
     /** Replaces the console and panel sinks. Tests pass a memory sink. */
     sinks?: LoggerOptions["sinks"];
@@ -21,7 +24,7 @@ export function createAppLogger(options: AppLoggerOptions = {}): RootLogger {
             ]),
             {
                 sink: getHttpSink({
-                    url: "/api/logs",
+                    url: relayUrl,
                     // Short, so the relay panel updates while you watch. The default is 5000.
                     flushIntervalMs: 1000,
                     context: () => ({ release: "demo-dev", page: location.pathname }),
@@ -54,7 +57,7 @@ export function createAppFetch(logger: Logger, options: AppFetchOptions): typeof
 export const logger = createAppLogger();
 
 export const spans = getHttpSpanSink({
-    url: "/api/spans",
+    url: relayUrl,
     flushIntervalMs: 1000,
     context: () => ({ release: "demo-dev", page: location.pathname }),
 });
