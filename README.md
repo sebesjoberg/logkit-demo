@@ -1,7 +1,8 @@
 # logkit-demo [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Build and Test](https://github.com/sebesjoberg/logkit-demo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sebesjoberg/logkit-demo/actions/workflows/ci.yml)
 
 A demo page and a relay for [logkit](https://github.com/sebesjoberg/logkit), with tests of the page, of the relay and of
-the two together.
+the two together. The library's documentation is its [wiki](https://github.com/sebesjoberg/logkit/wiki) and its
+[API reference](https://sebesjoberg.github.io/logkit/).
 
 ## Run it
 
