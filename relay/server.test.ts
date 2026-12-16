@@ -108,7 +108,7 @@ function wireSpan(overrides: Partial<SpanRecord> = {}): SpanRecord {
 }
 
 function postSpans(url: string, body: string): Promise<Response> {
-    return fetch(`${url}/api/spans`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    return fetch(`${url}/api/logkit`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
 }
 
 function postSpanBatch(url: string, spans: unknown[], context: Record<string, unknown> = {}): Promise<Response> {
@@ -116,7 +116,7 @@ function postSpanBatch(url: string, spans: unknown[], context: Record<string, un
 }
 
 function postLogs(url: string, body: string): Promise<Response> {
-    return fetch(`${url}/api/logs`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    return fetch(`${url}/api/logkit`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
 }
 
 function postBatch(url: string, records: unknown[], context: Record<string, unknown> = {}): Promise<Response> {
@@ -129,8 +129,8 @@ async function received(url: string): Promise<Received> {
 }
 
 async function errorCode(response: Response): Promise<unknown> {
-    const body: { error: { code: string } } = await response.json();
-    return body.error.code;
+    const body: { code: string } = await response.json();
+    return body.code;
 }
 
 function attribute(attributes: OtlpKeyValue[], key: string): unknown {
@@ -187,9 +187,9 @@ test("JSON without the batch envelope is answered 400 invalid_batch", async (t) 
     assert.equal(await errorCode(response), "invalid_batch");
 });
 
-test("a body over 256 KiB is answered 413 and nothing is stored", async (t) => {
+test("a body over 64 KiB is answered 413 and nothing is stored", async (t) => {
     const { url } = await startRelay(t);
-    const oversized = wireRecord({ message: "x".repeat(300 * 1024) });
+    const oversized = wireRecord({ message: "x".repeat(100 * 1024) });
 
     const response = await postBatch(url, [oversized]);
 
@@ -358,9 +358,9 @@ test("a span body that is not JSON, or JSON without the batch envelope, is answe
     assert.equal(await errorCode(notBatch), "invalid_batch");
 });
 
-test("a span body over 256 KiB is answered 413 and nothing is stored", async (t) => {
+test("a span body over 64 KiB is answered 413 and nothing is stored", async (t) => {
     const { url } = await startRelay(t);
-    const oversized = wireSpan({ attributes: { padding: "x".repeat(300 * 1024) } });
+    const oversized = wireSpan({ attributes: { padding: "x".repeat(100 * 1024) } });
 
     const response = await postSpanBatch(url, [oversized]);
 

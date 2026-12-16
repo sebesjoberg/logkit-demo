@@ -2,9 +2,9 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Logger } from "@sebesjoberg/logkit";
-import { traceProperties } from "@sebesjoberg/logkit/node";
-import { batchToOtlpLogs, batchToOtlpTraces, parseLogBatch, parseSpanBatch } from "@sebesjoberg/logkit/server";
-import type { RelayOtlpOptions, SpanRecord, WireBatch, WireRecord } from "@sebesjoberg/logkit/server";
+import { toNodeHandler, traceProperties } from "@sebesjoberg/logkit/node";
+import { batchToOtlpLogs, batchToOtlpTraces, createRelayHandler } from "@sebesjoberg/logkit/server";
+import type { SpanRecord, WireBatch, WireRecord } from "@sebesjoberg/logkit/server";
 import { createRelayLogger, requestContext } from "./log.ts";
 
 interface ReceivedRecord extends WireRecord {
@@ -29,17 +29,13 @@ export interface RelayOptions {
     otlpEndpoint?: string;
 }
 
-const maxBodyBytes = 256 * 1024;
 const maxKept = 200;
 
 // Stands in for what a real backend takes from the authenticated session, never from the request body.
 const session = { tenant: "demo-tenant", user: "demo-user" };
 
-// What the relay vouches for when it forwards the page's records and spans; nothing in a batch can replace it.
-const pageOtlp: RelayOtlpOptions = {
-    resource: { "service.name": "demo-web", "deployment.environment.name": "local" },
-    attributes: { tenant: session.tenant, "user.id": session.user },
-};
+// The resource the relay vouches for when it forwards the page's records and spans; no batch can replace it.
+const pageResource = { "service.name": "demo-web", "deployment.environment.name": "local" };
 
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -49,35 +45,6 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
 function sendEmpty(response: ServerResponse, status: number): void {
     response.writeHead(status);
     response.end();
-}
-
-async function readBody(request: IncomingMessage): Promise<string | undefined> {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of request) {
-        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-        size += buffer.length;
-        if (size > maxBodyBytes) return undefined;
-        chunks.push(buffer);
-    }
-    return Buffer.concat(chunks).toString("utf8");
-}
-
-// sendBeacon posts text/plain, so the body is parsed as JSON whatever its declared type.
-function acceptsContentType(request: IncomingMessage): boolean {
-    const contentType = request.headers["content-type"] ?? "";
-    return contentType.startsWith("application/json") || contentType.startsWith("text/plain");
-}
-
-/** Reads the body of a batch. When the request is not acceptable it is answered here, and nothing is returned. */
-async function readBatch(request: IncomingMessage, response: ServerResponse): Promise<string | undefined> {
-    if (!acceptsContentType(request)) {
-        sendJson(response, 415, { error: "unsupported content type" });
-        return undefined;
-    }
-    const body = await readBody(request);
-    if (body === undefined) sendJson(response, 413, { error: "body too large" });
-    return body;
 }
 
 function toUnixNano(milliseconds: number): string {
@@ -121,59 +88,46 @@ export function createRelay(options: RelayOptions): Server {
         });
     }
 
-    async function handleLogs(request: IncomingMessage, response: ServerResponse): Promise<void> {
-        const body = await readBatch(request, response);
-        if (body === undefined) return;
-        const result = parseLogBatch(body, { maxRecords: 50 });
-        if (!result.ok) {
-            sendJson(response, 400, { error: result.error });
-            return;
-        }
+    // Validates what the page posts and answers it. A valid batch is then handed to the callbacks below, which
+    // keep it for the page's relay panel before they forward it; without the panel, `otlpEndpoint` and `resource`
+    // in place of the callbacks would do the forwarding.
+    const receiveTelemetry = toNodeHandler(
+        createRelayHandler({
+            identify: () => ({ tenant: session.tenant, "user.id": session.user }),
+            onLogs: async (batch, { attributes, rejected }) => {
+                if (rejected > 0) log.warn("Left out {Rejected} invalid records of a batch", { Rejected: rejected });
+                const receivedAt = new Date().toISOString();
+                for (const record of batch.records) {
+                    const stamped = { ...record, context: batch.context, server: { ...session, receivedAt } };
+                    received.push(stamped);
+                    logReceived(stamped);
+                }
+                received = received.slice(-maxKept);
+                dropped += batch.dropped;
+                if (batch.records.length === 0) return;
 
-        const { batch } = result;
-        if (result.rejected > 0)
-            log.warn("Left out {Rejected} invalid records of a batch", { Rejected: result.rejected });
-        const receivedAt = new Date().toISOString();
-        for (const record of batch.records) {
-            const stamped: ReceivedRecord = { ...record, context: batch.context, server: { ...session, receivedAt } };
-            received.push(stamped);
-            logReceived(stamped);
-        }
-        received = received.slice(-maxKept);
-        dropped += batch.dropped;
-        sendEmpty(response, 204);
+                await postOtlp("/v1/logs", batchToOtlpLogs(batch, { resource: pageResource, attributes }));
+            },
+            onSpans: async (batch, { attributes, rejected }) => {
+                if (rejected > 0) log.warn("Left out {Rejected} invalid spans of a batch", { Rejected: rejected });
+                const receivedAt = new Date().toISOString();
+                for (const span of batch.spans) {
+                    receivedSpans.push({ ...span, context: batch.context, server: { ...session, receivedAt } });
+                    log.info("Browser sent span {Name}, status {SpanStatus}", {
+                        Name: span.name,
+                        SpanStatus: span.status,
+                        TraceId: span.traceId,
+                    });
+                }
+                receivedSpans = receivedSpans.slice(-maxKept);
+                dropped += batch.dropped;
+                if (batch.spans.length === 0) return;
 
-        await postOtlp("/v1/logs", batchToOtlpLogs(batch, pageOtlp));
-    }
-
-    async function handleSpans(request: IncomingMessage, response: ServerResponse): Promise<void> {
-        const body = await readBatch(request, response);
-        if (body === undefined) return;
-        const result = parseSpanBatch(body, { maxRecords: 50 });
-        if (!result.ok) {
-            sendJson(response, 400, { error: result.error });
-            return;
-        }
-
-        const { batch } = result;
-        if (result.rejected > 0)
-            log.warn("Left out {Rejected} invalid spans of a batch", { Rejected: result.rejected });
-        const receivedAt = new Date().toISOString();
-        for (const span of batch.spans) {
-            receivedSpans.push({ ...span, context: batch.context, server: { ...session, receivedAt } });
-            log.info("Browser sent span {Name}, status {SpanStatus}", {
-                Name: span.name,
-                SpanStatus: span.status,
-                TraceId: span.traceId,
-            });
-        }
-        receivedSpans = receivedSpans.slice(-maxKept);
-        dropped += batch.dropped;
-        sendEmpty(response, 204);
-        if (batch.spans.length === 0) return;
-
-        await postOtlp("/v1/traces", batchToOtlpTraces(batch, pageOtlp));
-    }
+                await postOtlp("/v1/traces", batchToOtlpTraces(batch, { resource: pageResource, attributes }));
+            },
+            onError: (error) => log.error("Could not handle a batch from the page", error),
+        }),
+    );
 
     async function exportWorkSpan(traceparent: string | null, status: number, startedAt: number): Promise<void> {
         const parent = traceProperties(traceparent);
@@ -224,11 +178,8 @@ export function createRelay(options: RelayOptions): Server {
         const { pathname } = new URL(request.url ?? "/", "http://relay.invalid");
         const target = `${request.method} ${pathname}`;
         switch (target) {
-            case "POST /api/logs":
-                await handleLogs(request, response);
-                return;
-            case "POST /api/spans":
-                await handleSpans(request, response);
+            case "POST /api/logkit":
+                await receiveTelemetry(request, response);
                 return;
             case "GET /api/work":
                 await handleWork(request, response);

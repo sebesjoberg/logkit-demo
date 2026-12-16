@@ -56,7 +56,7 @@ test("only warnings and errors are posted to the relay, with the page's batch co
     await logger.flush();
 
     expect(logged.records.map((record) => record.level)).toEqual(["debug", "info", "warn", "error"]);
-    expect(relay).toHaveBeenCalledExactlyOnceWith("/api/logs", expect.objectContaining({ method: "POST" }));
+    expect(relay).toHaveBeenCalledExactlyOnceWith("/api/logkit", expect.objectContaining({ method: "POST" }));
     const [batch] = postedBatches();
     expect(batch?.records.map((record) => record.level)).toEqual(["warn", "error"]);
     expect(batch?.context).toEqual({ release: "demo-dev", page: location.pathname });

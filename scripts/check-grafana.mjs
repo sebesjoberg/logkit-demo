@@ -13,7 +13,7 @@ const record = {
     message: `Grafana check ${marker}`,
     properties: { CheckId: marker },
 };
-const posted = await fetch(`${relay}/api/logs`, {
+const posted = await fetch(`${relay}/api/logkit`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ context: { release: "check" }, dropped: 0, records: [record] }),
@@ -60,7 +60,7 @@ const span = {
     status: worked.ok ? "unset" : "error",
     attributes: { "http.request.method": "GET", "http.response.status_code": worked.status },
 };
-const postedSpan = await fetch(`${relay}/api/spans`, {
+const postedSpan = await fetch(`${relay}/api/logkit`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ context: { release: "check" }, dropped: 0, spans: [span] }),
