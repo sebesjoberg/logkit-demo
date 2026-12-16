@@ -1,10 +1,11 @@
 # logkit-demo [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Build and Test](https://github.com/sebesjoberg/logkit-demo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sebesjoberg/logkit-demo/actions/workflows/ci.yml)
 
-A demo page and a relay for [logkit](https://github.com/sebesjoberg/logkit), with end-to-end tests.
+A demo page and a relay for [logkit](https://github.com/sebesjoberg/logkit), with tests of the page, of the relay and of
+the two together.
 
 ## Run it
 
-Requires Node 24 or later.
+Requires Node 24.2 or later.
 
 ```sh
 npm install
@@ -17,15 +18,17 @@ what the page logged, another what the relay received.
 
 ## What is where
 
-| Path                 | What it is                                                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `src/log.ts`         | The page's logging setup: one `createLogger` call with three sinks and a `redact` list.                             |
-| `src/panel-sink.ts`  | A custom sink that lists the latest records in the page.                                                            |
-| `src/errors.ts`      | The page's own handlers for uncaught errors and unhandled rejections.                                               |
-| `relay/server.ts`    | The backend endpoint: validates batches and can forward them as OTLP.                                               |
-| `relay/log.ts`       | The relay's own logging; each line carries the trace id of its request. `LOG_FORMAT=json` prints one JSON per line. |
-| `e2e/`               | Playwright tests that drive the page and check what the relay received.                                             |
-| `docker-compose.yml` | Grafana with Loki and Tempo.                                                                                        |
+| Path                   | What it is                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `src/log.ts`           | The page's logging setup: one `createLogger` call with three sinks and a `redact` list.                             |
+| `src/panel-sink.ts`    | A custom sink that lists the latest records in the page.                                                            |
+| `src/errors.ts`        | The page's own handlers for uncaught errors and unhandled rejections.                                               |
+| `src/*.test.ts`        | Tests of the page's logging code, run in Chromium.                                                                  |
+| `relay/server.ts`      | The backend endpoint: validates batches and can forward them as OTLP.                                               |
+| `relay/server.test.ts` | Tests of the relay over HTTP.                                                                                       |
+| `relay/log.ts`         | The relay's own logging; each line carries the trace id of its request. `LOG_FORMAT=json` prints one JSON per line. |
+| `e2e/`                 | Playwright tests that drive the page and check what the relay received.                                             |
+| `docker-compose.yml`   | Grafana with Loki and Tempo.                                                                                        |
 
 ## Grafana
 
@@ -37,15 +40,25 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 npm run dev
 Open `http://127.0.0.1:3000`. In Explore, the Loki query `{service_name="demo-web"}` shows the logs, and a
 `trace_id` from a failed `/api/work` call opens its trace in Tempo. Stop the stack with `docker compose down`.
 
+## Tests
+
+| Command              | What it covers                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `npm run test:web`   | The page's logging code in Chromium (Vitest browser mode): panel sink, error handlers, redaction, levels, HTTP sink. |
+| `npm run test:relay` | The relay over HTTP on a free port (`node --test`): validation, server-stamped identity, trace ids, OTLP forwarding. |
+| `npm run test:e2e`   | The page and the relay together (Playwright); it starts both.                                                        |
+
+`npm test` runs all three. The first and the last need Chromium once: `npx playwright install chromium`.
+
+Code that logs is tested by giving its logger a `getMemorySink()` and asserting on the sink's `records`. That is
+why `createAppLogger` and `createRelayLogger` take their sinks as an argument.
+
 ## Development
 
-| Command             | What it does                                                 |
-| ------------------- | ------------------------------------------------------------ |
-| `npm run test:e2e`  | Run the Playwright tests; they start the relay and the page. |
-| `npm run typecheck` | Type-check the page, the relay and the tests.                |
-| `npm run lint`      | oxlint, with logkit's lint rules, and the format check.      |
-
-The tests need Chromium once: `npx playwright install chromium`.
+| Command             | What it does                                            |
+| ------------------- | ------------------------------------------------------- |
+| `npm run typecheck` | Type-check the page, the relay and the tests.           |
+| `npm run lint`      | oxlint, with logkit's lint rules, and the format check. |
 
 ## License
 
