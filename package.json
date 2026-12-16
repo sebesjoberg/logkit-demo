@@ -20,7 +20,7 @@
         "typecheck": "tsc -p tsconfig.json && tsc -p e2e/tsconfig.json"
     },
     "dependencies": {
-        "@sebesjoberg/logkit": "^0.2.0"
+        "@sebesjoberg/logkit": "^0.3.0"
     },
     "devDependencies": {
         "@playwright/test": "^1.66.0",
