@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>logkit demo</title>
+        <link rel="stylesheet" href="/src/style.css" />
+    </head>
+    <body>
+        <main>
+            <h1>logkit demo</h1>
+            <p>
+                The console shows everything from <code>debug</code> up. The relay receives <code>warn</code> and above.
+            </p>
+
+            <section aria-labelledby="levels-heading">
+                <h2 id="levels-heading">Log at a level</h2>
+                <div class="buttons">
+                    <button type="button" data-level="debug">Log debug</button>
+                    <button type="button" data-level="info">Log info</button>
+                    <button type="button" data-level="warn">Log warning</button>
+                    <button type="button" data-level="error">Log error</button>
+                </div>
+            </section>
+
+            <section aria-labelledby="actions-heading">
+                <h2 id="actions-heading">Scenarios</h2>
+                <div class="buttons">
+                    <button type="button" id="log-fields">Log warning with fields</button>
+                    <button type="button" id="throw-error">Throw uncaught error</button>
+                    <button type="button" id="reject-promise">Reject a promise</button>
+                    <button type="button" id="call-work">Call /api/work</button>
+                    <button type="button" id="flush">Flush now</button>
+                </div>
+                <p id="status" role="status"></p>
+            </section>
+
+            <section aria-labelledby="local-heading">
+                <h2 id="local-heading">Logged in this page</h2>
+                <p>Written by a custom sink in <code>src/panel-sink.ts</code>, from <code>debug</code> up.</p>
+                <ol id="local-records" reversed></ol>
+            </section>
+
+            <section aria-labelledby="received-heading">
+                <h2 id="received-heading">Received by the relay</h2>
+                <p id="received-summary">Waiting for the relay.</p>
+                <ol id="received" reversed></ol>
+            </section>
+        </main>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
+</html>
