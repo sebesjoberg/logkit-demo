@@ -1,7 +1,7 @@
 import { isLogLevel } from "@sebesjoberg/logkit";
 import type { WireRecord } from "@sebesjoberg/logkit";
 import { registerErrorHandlers } from "./errors.js";
-import { logger, spans, tracedFetch } from "./log.js";
+import { logger, telemetry, tracedFetch } from "./log.js";
 
 interface Received {
     records: (WireRecord & { server: { tenant: string; user: string } })[];
@@ -61,7 +61,7 @@ onClick("call-work", async () => {
 });
 
 onClick("flush", async () => {
-    await Promise.all([logger.flush(), spans.flush()]);
+    await telemetry.flush();
     setStatus("Flushed");
 });
 

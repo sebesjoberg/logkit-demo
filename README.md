@@ -22,17 +22,17 @@ starts the page and the relay in the browser; Grafana and the tests that need Ch
 
 ## What is where
 
-| Path                   | What it is                                                                                                                         |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `src/log.ts`           | The page's logging setup: one `createLogger` call with three sinks and a `redact` list, and the traced `fetch` with its span sink. |
-| `src/panel-sink.ts`    | A custom sink that lists the latest records in the page.                                                                           |
-| `src/errors.ts`        | The page's own handlers for uncaught errors and unhandled rejections.                                                              |
-| `src/*.test.ts`        | Tests of the page's logging code, run in Chromium.                                                                                 |
-| `relay/server.ts`      | The backend: logkit's `createRelayHandler` at `/api/logkit` takes the page's records and spans and can forward them as OTLP.       |
-| `relay/server.test.ts` | Tests of the relay over HTTP.                                                                                                      |
-| `relay/log.ts`         | The relay's own logging; each line carries the trace id of its request. `LOG_FORMAT=json` prints one JSON per line.                |
-| `e2e/`                 | Playwright tests that drive the page and check what the relay received.                                                            |
-| `docker-compose.yml`   | Grafana with Loki and Tempo.                                                                                                       |
+| Path                   | What it is                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/log.ts`           | The page's logging and tracing: one `createTelemetry` call with three sinks, a span sink and a `redact` list, and its traced `fetch`. |
+| `src/panel-sink.ts`    | A custom sink that lists the latest records in the page.                                                                              |
+| `src/errors.ts`        | The page's own handlers for uncaught errors and unhandled rejections.                                                                 |
+| `src/*.test.ts`        | Tests of the page's logging code, run in Chromium.                                                                                    |
+| `relay/server.ts`      | The backend: logkit's `createRelayHandler` at `/api/logkit` takes the page's records and spans and can forward them as OTLP.          |
+| `relay/server.test.ts` | Tests of the relay over HTTP.                                                                                                         |
+| `relay/log.ts`         | The relay's own logging; each line carries the trace id of its request. `LOG_FORMAT=json` prints one JSON per line.                   |
+| `e2e/`                 | Playwright tests that drive the page and check what the relay received.                                                               |
+| `docker-compose.yml`   | Grafana with Loki and Tempo.                                                                                                          |
 
 ## Grafana
 
@@ -79,8 +79,8 @@ the relay's. Stop the stack with `docker compose down`.
 `npm test` runs all three. The first and the last need Chromium once: `npx playwright install chromium`.
 
 Code that logs is tested by giving its logger a `getMemorySink()` and asserting on the sink's `records`. That is
-why `createAppLogger` and `createRelayLogger` take their sinks as an argument. Spans are tested the same way:
-`createAppFetch` takes its span sink, and a test gives it a `getMemorySpanSink()`.
+why `createAppTelemetry` and `createRelayLogger` take their sinks as an argument. Spans are tested the same way:
+`createAppTelemetry` takes a span sink too, and a test gives it a `getMemorySpanSink()`.
 
 ## Development
 
