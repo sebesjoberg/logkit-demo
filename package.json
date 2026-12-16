@@ -9,6 +9,9 @@
         "dev": "node scripts/dev.mjs",
         "app": "vite",
         "relay": "node relay/server.ts",
+        "test": "npm run test:web && npm run test:relay && npm run test:e2e",
+        "test:web": "vitest run",
+        "test:relay": "node --test \"relay/**/*.test.ts\"",
         "test:e2e": "playwright test",
         "lint": "oxlint && oxfmt --check",
         "lint:fix": "oxlint --fix && oxfmt",
@@ -16,17 +19,19 @@
         "typecheck": "tsc -p tsconfig.json && tsc -p e2e/tsconfig.json"
     },
     "dependencies": {
-        "@sebesjoberg/logkit": "^0.1.0"
+        "@sebesjoberg/logkit": "^0.2.0"
     },
     "devDependencies": {
         "@playwright/test": "^1.66.0",
         "@types/node": "^24.19.5",
+        "@vitest/browser-playwright": "^5.1.2",
         "oxfmt": "^0.83.0",
         "oxlint": "^1.98.0",
         "typescript": "^7.0.2",
-        "vite": "^8.4.4"
+        "vite": "^8.4.4",
+        "vitest": "^5.1.2"
     },
     "engines": {
-        "node": ">=24"
+        "node": ">=24.2"
     }
 }
