@@ -3,6 +3,7 @@ import { getPanelSink } from "./panel-sink.js";
 
 export const logger = createLogger({
     category: "demo",
+    redact: ["password", "token"],
     sinks: [
         { sink: getConsoleSink(), minLevel: "debug" },
         {
@@ -17,5 +18,8 @@ export const logger = createLogger({
         { sink: getPanelSink("local-records"), minLevel: "debug" },
     ],
 });
+
+// A hot reload of this module creates a new logger; the old one sends what it holds and removes its listeners.
+import.meta.hot?.dispose(() => logger.dispose());
 
 export const tracedFetch = createTracedFetch({ logger: logger.child("fetch") });

@@ -17,15 +17,15 @@ what the page logged, another what the relay received.
 
 ## What is where
 
-| Path                 | What it is                                                                       |
-| -------------------- | -------------------------------------------------------------------------------- |
-| `src/log.ts`         | The page's logging setup: one `createLogger` call with three sinks.              |
-| `src/panel-sink.ts`  | A custom sink that lists the latest records in the page.                         |
-| `src/errors.ts`      | The page's own handlers for uncaught errors and unhandled rejections.            |
-| `relay/server.ts`    | The backend endpoint: validates batches and can forward them as OTLP.            |
-| `relay/log.ts`       | The relay's own logging with logkit; `LOG_FORMAT=json` prints one JSON per line. |
-| `e2e/`               | Playwright tests that drive the page and check what the relay received.          |
-| `docker-compose.yml` | Grafana with Loki and Tempo.                                                     |
+| Path                 | What it is                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `src/log.ts`         | The page's logging setup: one `createLogger` call with three sinks and a `redact` list.                             |
+| `src/panel-sink.ts`  | A custom sink that lists the latest records in the page.                                                            |
+| `src/errors.ts`      | The page's own handlers for uncaught errors and unhandled rejections.                                               |
+| `relay/server.ts`    | The backend endpoint: validates batches and can forward them as OTLP.                                               |
+| `relay/log.ts`       | The relay's own logging; each line carries the trace id of its request. `LOG_FORMAT=json` prints one JSON per line. |
+| `e2e/`               | Playwright tests that drive the page and check what the relay received.                                             |
+| `docker-compose.yml` | Grafana with Loki and Tempo.                                                                                        |
 
 ## Grafana
 

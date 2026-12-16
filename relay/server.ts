@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { traceProperties } from "@sebesjoberg/logkit/node";
 import { batchToOtlpLogs, parseLogBatch } from "@sebesjoberg/logkit/server";
 import type { WireBatch, WireRecord } from "@sebesjoberg/logkit/server";
-import { logger } from "./log.ts";
+import { logger, requestContext } from "./log.ts";
 
 interface ReceivedRecord extends WireRecord {
     context: WireBatch["context"];
@@ -100,6 +101,7 @@ async function handleLogs(request: IncomingMessage, response: ServerResponse): P
     }
 
     const { batch } = result;
+    if (result.rejected > 0) log.warn("Left out {Rejected} invalid records of a batch", { Rejected: result.rejected });
     const receivedAt = new Date().toISOString();
     for (const record of batch.records) {
         const stamped: ReceivedRecord = { ...record, context: batch.context, server: { ...session, receivedAt } };
@@ -119,24 +121,17 @@ async function handleLogs(request: IncomingMessage, response: ServerResponse): P
     );
 }
 
-function parseTraceparentHeader(value: string | null): { traceId: string; parentSpanId: string } | undefined {
-    const match = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/.exec(value ?? "");
-    const traceId = match?.[1];
-    const parentSpanId = match?.[2];
-    return traceId === undefined || parentSpanId === undefined ? undefined : { traceId, parentSpanId };
-}
-
 function toUnixNano(milliseconds: number): string {
     return `${Math.trunc(milliseconds)}000000`;
 }
 
 async function exportWorkSpan(traceparent: string | null, status: number, startedAt: number): Promise<void> {
-    const parent = parseTraceparentHeader(traceparent);
-    if (parent === undefined) return;
+    const parent = traceProperties(traceparent);
+    if (parent.traceId === undefined || parent.spanId === undefined) return;
     const span = {
         traceId: parent.traceId,
         spanId: randomBytes(8).toString("hex"),
-        parentSpanId: parent.parentSpanId,
+        parentSpanId: parent.spanId,
         name: "GET /api/work",
         kind: 2,
         startTimeUnixNano: toUnixNano(startedAt),
@@ -170,6 +165,7 @@ async function handleWork(request: IncomingMessage, response: ServerResponse): P
 
     traceparents.push({ traceparent, status });
     traceparents = traceparents.slice(-maxKept);
+    log.info("Work request answered {Status}", { Status: status });
     sendJson(response, status, status === 200 ? { result: "done" } : { error: "simulated failure" });
     await exportWorkSpan(traceparent, status, startedAt);
 }
@@ -203,9 +199,11 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
 }
 
 const server = createServer((request, response) => {
-    route(request, response).catch((error: unknown) => {
-        log.error("Request {Method} {Url} failed", error, { Method: request.method, Url: request.url });
-        if (!response.headersSent) sendJson(response, 500, { error: "internal error" });
+    requestContext.run(traceProperties(request.headers.traceparent), () => {
+        route(request, response).catch((error: unknown) => {
+            log.error("Request {Method} {Url} failed", error, { Method: request.method, Url: request.url });
+            if (!response.headersSent) sendJson(response, 500, { error: "internal error" });
+        });
     });
 });
 
@@ -218,7 +216,7 @@ server.listen(port, "127.0.0.1", () => {
 });
 
 function shutdown(): void {
-    server.close(() => process.exit(0));
+    server.close(() => void logger.dispose().then(() => process.exit(0)));
     server.closeAllConnections();
 }
 

@@ -75,8 +75,9 @@ test("a warning arrives with its structured fields, template, batch context and 
         properties: {
             OrderId: 1042,
             MinutesLate: 17,
-            Customer: { id: "c-7", tier: "gold" },
+            Customer: { id: "c-7", tier: "gold", token: "[redacted]" },
             Tags: ["late", "priority"],
+            PageLoad: expect.any(String),
         },
         context: { release: "demo-dev", page: "/" },
         server: { tenant: "demo-tenant", user: "demo-user" },

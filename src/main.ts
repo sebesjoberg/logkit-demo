@@ -8,7 +8,8 @@ interface Received {
     dropped: number;
 }
 
-const log = logger.child("ui");
+// Bound once, so every record from the page's own code can be grouped by page load.
+const log = logger.child("ui").with({ PageLoad: crypto.randomUUID() });
 
 registerErrorHandlers(logger.child("unhandled"));
 
@@ -40,7 +41,7 @@ onClick("log-fields", () => {
     log.warn("Order {OrderId} is {MinutesLate} minutes late", {
         OrderId: 1042,
         MinutesLate: 17,
-        Customer: { id: "c-7", tier: "gold" },
+        Customer: { id: "c-7", tier: "gold", token: "redacted-before-any-sink" },
         Tags: ["late", "priority"],
     });
 });
