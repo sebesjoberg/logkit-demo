@@ -13,8 +13,21 @@ interface ReceivedRecord {
     server: { tenant: string; user: string };
 }
 
+interface ReceivedSpan {
+    traceId: string;
+    spanId: string;
+    parentSpanId?: string;
+    name: string;
+    kind: string;
+    status: string;
+    attributes: Record<string, unknown>;
+    context: Record<string, unknown>;
+    server: { tenant: string; user: string };
+}
+
 interface Received {
     records: ReceivedRecord[];
+    spans: ReceivedSpan[];
     traceparents: { traceparent: string | null; status: number }[];
 }
 
@@ -137,6 +150,31 @@ test("a failed traced fetch logs a warning with the trace id the server saw, and
         properties: { method: "GET", path: "/api/work", status: 500 },
     });
     expect(JSON.stringify(record)).not.toContain("not-for-the-logs");
+});
+
+test("each traced fetch posts a client span with the span id the server saw, and no query string", async ({
+    page,
+    request,
+}) => {
+    const answered = page.waitForResponse((response) => response.url().includes("/api/work"));
+    await click(page, "Call /api/work");
+    await answered;
+
+    await expect.poll(async () => (await received(request)).spans).toHaveLength(1);
+    const { spans, traceparents } = await received(request);
+    const [span] = spans;
+
+    expect(traceparents).toEqual([{ traceparent: `00-${span?.traceId}-${span?.spanId}-01`, status: 200 }]);
+    expect(span).toMatchObject({
+        name: "GET /api/work",
+        kind: "client",
+        status: "unset",
+        attributes: { "http.response.status_code": 200, "url.full": "http://127.0.0.1:5173/api/work" },
+        context: { release: "demo-dev", page: "/" },
+        server: { tenant: "demo-tenant", user: "demo-user" },
+    });
+    expect(span).not.toHaveProperty("parentSpanId");
+    expect(JSON.stringify(span)).not.toContain("not-for-the-logs");
 });
 
 test("each sink gets the levels it is configured for: debug stays in the page, a warning reaches the relay", async ({

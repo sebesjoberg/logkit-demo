@@ -1,5 +1,5 @@
-import { createLogger, createTracedFetch, getConsoleSink, getHttpSink } from "@sebesjoberg/logkit";
-import type { LoggerOptions, RootLogger } from "@sebesjoberg/logkit";
+import { createLogger, createTracedFetch, getConsoleSink, getHttpSink, getHttpSpanSink } from "@sebesjoberg/logkit";
+import type { Logger, LoggerOptions, RootLogger, SpanSink } from "@sebesjoberg/logkit";
 import { getPanelSink } from "./panel-sink.js";
 
 export interface AppLoggerOptions {
@@ -33,9 +33,37 @@ export function createAppLogger(options: AppLoggerOptions = {}): RootLogger {
     });
 }
 
+export interface AppFetchOptions {
+    /** Where the span of each request is written. Tests pass a memory span sink. */
+    spans: SpanSink;
+    /** Replaces the global `fetch`. */
+    fetch?: typeof fetch;
+}
+
+/** The page's `fetch` for its own backend: a `traceparent` header, a span per request and a warning on failure. */
+export function createAppFetch(logger: Logger, options: AppFetchOptions): typeof fetch {
+    return createTracedFetch({
+        logger: logger.child("fetch"),
+        spans: options.spans,
+        // A route template, so the name stays the same whatever the query string or an id in the path.
+        spanName: ({ method, url }) => (url.pathname === "/api/work" ? `${method} /api/work` : undefined),
+        fetch: options.fetch,
+    });
+}
+
 export const logger = createAppLogger();
 
-// A hot reload of this module creates a new logger; the old one sends what it holds and removes its listeners.
-import.meta.hot?.dispose(() => logger.dispose());
+export const spans = getHttpSpanSink({
+    url: "/api/spans",
+    flushIntervalMs: 1000,
+    context: () => ({ release: "demo-dev", page: location.pathname }),
+});
 
-export const tracedFetch = createTracedFetch({ logger: logger.child("fetch") });
+// A hot reload of this module creates a new logger and span sink; the old ones send what they hold and remove
+// their listeners.
+import.meta.hot?.dispose(async () => {
+    spans.dispose();
+    await logger.dispose();
+});
+
+export const tracedFetch = createAppFetch(logger, { spans });

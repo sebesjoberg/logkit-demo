@@ -1,10 +1,11 @@
 import { isLogLevel } from "@sebesjoberg/logkit";
 import type { WireRecord } from "@sebesjoberg/logkit";
 import { registerErrorHandlers } from "./errors.js";
-import { logger, tracedFetch } from "./log.js";
+import { logger, spans, tracedFetch } from "./log.js";
 
 interface Received {
     records: (WireRecord & { server: { tenant: string; user: string } })[];
+    spans: unknown[];
     dropped: number;
 }
 
@@ -60,12 +61,13 @@ onClick("call-work", async () => {
 });
 
 onClick("flush", async () => {
-    await logger.flush();
+    await Promise.all([logger.flush(), spans.flush()]);
     setStatus("Flushed");
 });
 
 function isReceived(value: unknown): value is Received {
-    return typeof value === "object" && value !== null && "records" in value && Array.isArray(value.records);
+    if (typeof value !== "object" || value === null) return false;
+    return "records" in value && Array.isArray(value.records) && "spans" in value && Array.isArray(value.spans);
 }
 
 function renderRecord(record: Received["records"][number]): HTMLLIElement {
@@ -85,7 +87,7 @@ async function refreshReceived(): Promise<void> {
         const body: unknown = await response.json();
         if (!isReceived(body)) return;
         element("received-summary").textContent =
-            `${body.records.length} records, ${body.dropped} dropped by the browser`;
+            `${body.records.length} records, ${body.spans.length} spans, ${body.dropped} dropped by the browser`;
         element("received").replaceChildren(...body.records.toReversed().map(renderRecord));
     } catch {
         element("received-summary").textContent = "The relay is not answering. Start it with: npm run dev";
