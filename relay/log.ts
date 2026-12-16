@@ -15,6 +15,6 @@ export function createRelayLogger(sinks?: LoggerOptions["sinks"]): RootLogger {
     return createLogger({
         category: "relay",
         context: requestContext.get,
-        sinks: sinks ?? [process.env.LOG_FORMAT === "json" ? jsonLineSink : getConsoleSink()],
+        sinks: sinks ?? [process.env.LOG_FORMAT === "json" ? jsonLineSink : getConsoleSink({ timestamps: "utc" })],
     });
 }

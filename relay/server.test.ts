@@ -6,7 +6,13 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { getMemorySink } from "@sebesjoberg/logkit";
 import type { MemorySink } from "@sebesjoberg/logkit";
-import type { OtlpKeyValue, OtlpLogsRequest, WireRecord } from "@sebesjoberg/logkit/server";
+import type {
+    OtlpKeyValue,
+    OtlpLogsRequest,
+    OtlpTracesRequest,
+    SpanRecord,
+    WireRecord,
+} from "@sebesjoberg/logkit/server";
 import { createRelayLogger } from "./log.ts";
 import { createRelay } from "./server.ts";
 
@@ -15,15 +21,21 @@ interface StoredRecord extends WireRecord {
     server: { tenant: string; user: string; receivedAt: string };
 }
 
+interface StoredSpan extends SpanRecord {
+    context: Record<string, unknown>;
+    server: { tenant: string; user: string; receivedAt: string };
+}
+
 interface Received {
     records: StoredRecord[];
+    spans: StoredSpan[];
     dropped: number;
 }
 
-interface CollectorRequest {
+interface CollectorRequest<Body> {
     path: string | undefined;
     contentType: string | undefined;
-    body: OtlpLogsRequest;
+    body: Body;
 }
 
 async function listen(t: TestContext, server: Server): Promise<string> {
@@ -46,6 +58,27 @@ async function startRelay(t: TestContext, otlpEndpoint?: string): Promise<{ url:
     return { url, logged };
 }
 
+/** Starts a stand-in for the collector and a relay that forwards to it. `forwarded` is the first request it gets. */
+async function startRelayWithCollector<Body>(
+    t: TestContext,
+): Promise<{ url: string; forwarded: Promise<CollectorRequest<Body>> }> {
+    const collector = createServer();
+    const forwarded = new Promise<CollectorRequest<Body>>((resolve) => {
+        collector.on("request", (request, response) => {
+            request.setEncoding("utf8");
+            let body = "";
+            request.on("data", (chunk: string) => (body += chunk));
+            request.on("end", () => {
+                response.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+                resolve({ path: request.url, contentType: request.headers["content-type"], body: JSON.parse(body) });
+            });
+        });
+    });
+    // A trailing slash, as the endpoint is often written in the environment variable.
+    const { url } = await startRelay(t, `${await listen(t, collector)}/`);
+    return { url, forwarded };
+}
+
 function wireRecord(overrides: Partial<WireRecord> = {}): WireRecord {
     return {
         timestamp: 1_700_000_000_000,
@@ -56,6 +89,30 @@ function wireRecord(overrides: Partial<WireRecord> = {}): WireRecord {
         properties: { OrderId: 1042 },
         ...overrides,
     };
+}
+
+function wireSpan(overrides: Partial<SpanRecord> = {}): SpanRecord {
+    // Close to now: the relay leaves out a span that is more than a day from its own clock.
+    const startTime = Date.now() - 1000;
+    return {
+        traceId: "0af7651916cd43dd8448eb211c80319c",
+        spanId: "b7ad6b7169203331",
+        name: "GET /api/work",
+        kind: "client",
+        startTime,
+        endTime: startTime + 42.5,
+        status: "unset",
+        attributes: { "http.request.method": "GET", "http.response.status_code": 200 },
+        ...overrides,
+    };
+}
+
+function postSpans(url: string, body: string): Promise<Response> {
+    return fetch(`${url}/api/spans`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+}
+
+function postSpanBatch(url: string, spans: unknown[], context: Record<string, unknown> = {}): Promise<Response> {
+    return postSpans(url, JSON.stringify({ context, dropped: 0, spans }));
 }
 
 function postLogs(url: string, body: string): Promise<Response> {
@@ -186,20 +243,7 @@ test("every third work request fails, and each answer is logged with its status"
 });
 
 test("with an OTLP endpoint, a batch is forwarded as OTLP/HTTP JSON with the server's attributes", async (t) => {
-    const collector = createServer();
-    const forwarded = new Promise<CollectorRequest>((resolve) => {
-        collector.on("request", (request, response) => {
-            request.setEncoding("utf8");
-            let body = "";
-            request.on("data", (chunk: string) => (body += chunk));
-            request.on("end", () => {
-                response.writeHead(200, { "Content-Type": "application/json" }).end("{}");
-                resolve({ path: request.url, contentType: request.headers["content-type"], body: JSON.parse(body) });
-            });
-        });
-    });
-    // A trailing slash, as the endpoint is often written in the environment variable.
-    const { url } = await startRelay(t, `${await listen(t, collector)}/`);
+    const { url, forwarded } = await startRelayWithCollector<OtlpLogsRequest>(t);
     const traceId = "0af7651916cd43dd8448eb211c80319c";
     const record = wireRecord({ properties: { OrderId: 1042, tenant: "other-tenant" }, traceId });
 
@@ -225,4 +269,117 @@ test("with an OTLP endpoint, a batch is forwarded as OTLP/HTTP JSON with the ser
     assert.deepEqual(attribute(attributes, "user.id"), { stringValue: "demo-user" });
     assert.deepEqual(attribute(attributes, "client.tenant"), { stringValue: "other-tenant" });
     assert.deepEqual(attribute(attributes, "client.release"), { stringValue: "demo-dev" });
+});
+
+test("a valid span batch is stored with the batch context and the identity the server stamps", async (t) => {
+    const { url } = await startRelay(t);
+    const span = wireSpan();
+
+    const response = await postSpanBatch(url, [span], { release: "demo-dev" });
+
+    assert.equal(response.status, 204);
+    const { spans } = await received(url);
+    assert.equal(spans.length, 1);
+    assert.partialDeepStrictEqual(spans[0], {
+        ...span,
+        context: { release: "demo-dev" },
+        server: { tenant: "demo-tenant", user: "demo-user" },
+    });
+});
+
+test("with an OTLP endpoint, a span batch is forwarded as OTLP traces under the server's resource", async (t) => {
+    const { url, forwarded } = await startRelayWithCollector<OtlpTracesRequest>(t);
+    const span = wireSpan({ status: "error", parentSpanId: "00f067aa0ba902b7" });
+
+    await postSpanBatch(url, [span], { release: "demo-dev" });
+
+    const { path, contentType, body } = await forwarded;
+    assert.equal(path, "/v1/traces");
+    assert.equal(contentType, "application/json");
+    const [resourceSpans] = body.resourceSpans;
+    assert.deepEqual(resourceSpans?.resource.attributes, [
+        { key: "service.name", value: { stringValue: "demo-web" } },
+        { key: "deployment.environment.name", value: { stringValue: "local" } },
+    ]);
+    const [otlpSpan] = resourceSpans?.scopeSpans[0]?.spans ?? [];
+    assert.partialDeepStrictEqual(otlpSpan, {
+        traceId: span.traceId,
+        spanId: span.spanId,
+        parentSpanId: "00f067aa0ba902b7",
+        name: "GET /api/work",
+        kind: 3,
+        status: { code: 2 },
+    });
+    const attributes = otlpSpan?.attributes ?? [];
+    assert.deepEqual(attribute(attributes, "http.request.method"), { stringValue: "GET" });
+    assert.deepEqual(attribute(attributes, "tenant"), { stringValue: "demo-tenant" });
+    assert.deepEqual(attribute(attributes, "user.id"), { stringValue: "demo-user" });
+    assert.deepEqual(attribute(attributes, "client.release"), { stringValue: "demo-dev" });
+});
+
+test("a resource or an identity sent with a span batch does not replace the server's", async (t) => {
+    const { url, forwarded } = await startRelayWithCollector<OtlpTracesRequest>(t);
+    const forgedSpan = {
+        ...wireSpan({ attributes: { tenant: "other-tenant", "user.id": "admin" } }),
+        resource: { "service.name": "billing" },
+    };
+    const forgedBatch = {
+        resource: { "service.name": "billing" },
+        context: { "service.name": "billing", tenant: "other-tenant" },
+        dropped: 0,
+        spans: [forgedSpan],
+    };
+
+    await postSpans(url, JSON.stringify(forgedBatch));
+
+    const { body } = await forwarded;
+    const [resourceSpans] = body.resourceSpans;
+    assert.deepEqual(resourceSpans?.resource.attributes, [
+        { key: "service.name", value: { stringValue: "demo-web" } },
+        { key: "deployment.environment.name", value: { stringValue: "local" } },
+    ]);
+    const attributes = resourceSpans?.scopeSpans[0]?.spans[0]?.attributes ?? [];
+    assert.deepEqual(attribute(attributes, "tenant"), { stringValue: "demo-tenant" });
+    assert.deepEqual(attribute(attributes, "user.id"), { stringValue: "demo-user" });
+    assert.deepEqual(attribute(attributes, "client.tenant"), { stringValue: "other-tenant" });
+    assert.deepEqual(attribute(attributes, "client.service.name"), { stringValue: "billing" });
+    assert.partialDeepStrictEqual((await received(url)).spans[0]?.server, { tenant: "demo-tenant", user: "demo-user" });
+});
+
+test("a span body that is not JSON, or JSON without the batch envelope, is answered 400", async (t) => {
+    const { url } = await startRelay(t);
+
+    const notJson = await postSpans(url, "{ not json");
+    const notBatch = await postSpans(url, JSON.stringify({ spans: "none" }));
+
+    assert.equal(notJson.status, 400);
+    assert.equal(await errorCode(notJson), "invalid_json");
+    assert.equal(notBatch.status, 400);
+    assert.equal(await errorCode(notBatch), "invalid_batch");
+});
+
+test("a span body over 256 KiB is answered 413 and nothing is stored", async (t) => {
+    const { url } = await startRelay(t);
+    const oversized = wireSpan({ attributes: { padding: "x".repeat(300 * 1024) } });
+
+    const response = await postSpanBatch(url, [oversized]);
+
+    assert.equal(response.status, 413);
+    assert.deepEqual((await received(url)).spans, []);
+});
+
+test("an invalid span is left out and counted, and the rest of the batch is stored", async (t) => {
+    const { url, logged } = await startRelay(t);
+    const invalid = { ...wireSpan(), traceId: "not-a-trace-id" };
+    const stale = wireSpan({ startTime: 1_700_000_000_000, endTime: 1_700_000_000_010 });
+
+    const response = await postSpanBatch(url, [wireSpan({ name: "kept" }), invalid, stale]);
+
+    assert.equal(response.status, 204);
+    assert.deepEqual(
+        (await received(url)).spans.map((span) => span.name),
+        ["kept"],
+    );
+    const warning = logged.records.find((record) => record.level === "warn");
+    assert.equal(warning?.message, "Left out 2 invalid spans of a batch");
 });
