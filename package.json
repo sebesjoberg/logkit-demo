@@ -16,6 +16,7 @@
         "lint": "oxlint && oxfmt --check",
         "lint:fix": "oxlint --fix && oxfmt",
         "format": "oxfmt",
+        "check:grafana": "node scripts/check-grafana.mjs",
         "typecheck": "tsc -p tsconfig.json && tsc -p e2e/tsconfig.json"
     },
     "dependencies": {
