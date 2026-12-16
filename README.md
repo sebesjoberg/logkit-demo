@@ -16,6 +16,9 @@ The page is on `http://127.0.0.1:5173` and the relay on `http://127.0.0.1:8787`.
 each level, throw an uncaught error, reject a promise and call the relay through a traced `fetch`, which also sends
 the relay a span of each request. One panel shows what the page logged, another what the relay received.
 
+[Open in StackBlitz](https://stackblitz.com/github/sebesjoberg/logkit-demo) to try it without installing anything. It
+starts the page and the relay in the browser; Grafana and the tests that need Chromium do not run there.
+
 ## What is where
 
 | Path                   | What it is                                                                                                                         |
