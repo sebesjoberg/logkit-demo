@@ -30,7 +30,7 @@ starts the page and the relay in the browser; Grafana and the tests that need Ch
 | `src/*.test.ts`        | Tests of the page's logging code, run in Chromium.                                                                                    |
 | `relay/server.ts`      | The backend: logkit's `createRelayHandler` at `/api/logkit` takes the page's records and spans and can forward them as OTLP.          |
 | `relay/server.test.ts` | Tests of the relay over HTTP.                                                                                                         |
-| `relay/log.ts`         | The relay's own logging; each line carries the trace id of its request. `LOG_FORMAT=json` prints one JSON per line.                   |
+| `relay/log.ts`         | The relay's own logging; each line carries the trace id of its request. `LOG_FORMAT=json` prints JSON lines with `jsonLines()`.       |
 | `e2e/`                 | Playwright tests that drive the page and check what the relay received.                                                               |
 | `docker-compose.yml`   | Grafana with Loki and Tempo.                                                                                                          |
 
